@@ -46,6 +46,6 @@ func Register(resp http.ResponseWriter, req *http.Request, storage *repository.D
 		return
 	}
 
-	resp.Header().Add("Authorization", "Bearer " + token)
+	resp.Header().Add("Authorization", "Bearer "+token)
 	resp.WriteHeader(http.StatusOK)
 }

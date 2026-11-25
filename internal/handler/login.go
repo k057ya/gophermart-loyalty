@@ -36,7 +36,6 @@ func Login(resp http.ResponseWriter, req *http.Request, storage *repository.DBSt
 		return
 	}
 
-
 	token, err := storage.UserCreateToken(req.Context(), &user)
 	if err != nil {
 		log.Errorw("failed to create auth token", err)
@@ -44,6 +43,6 @@ func Login(resp http.ResponseWriter, req *http.Request, storage *repository.DBSt
 		return
 	}
 
-	resp.Header().Add("Authorization", "Bearer " + token)
+	resp.Header().Add("Authorization", "Bearer "+token)
 	resp.WriteHeader(http.StatusOK)
 }

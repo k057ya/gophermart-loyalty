@@ -46,9 +46,8 @@ func (s *DBStorage) Migrate(db *sql.DB) error {
 	}
 	return nil
 }
-//
+
 // ORDERS
-//
 func (s *DBStorage) OrdersGetForProcessing(ctx context.Context) []model.Order {
 	var orders []model.Order
 	// TODO fill orders from db
@@ -60,9 +59,38 @@ func (s *DBStorage) OrdersUpdate(ctx context.Context, batch []model.Order) error
 	return nil
 }
 
-//
+func (s *DBStorage) OrdersGetForUser(ctx context.Context, userID int64) ([]model.Order, error) {
+	// TODO
+	var orders []model.Order
+	rows, err := s.connection.QueryContext(ctx, `
+		SELECT id, status, COALESCE(accrual, 0), created_at
+		FROM orders
+		WHERE user_id = $1
+		ORDER BY created_at DESC`, userID)
+	if err != nil {
+		s.log.Errorw("get orders for user", "user_id", userID, "error", err)
+		return nil, fmt.Errorf("get orders for user: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var order model.Order
+		if err := rows.Scan(&order.ID, &order.Status, &order.Accrual, &order.CreatedDate); err != nil {
+			s.log.Errorw("scan order", "user_id", userID, "error", err)
+			return nil, fmt.Errorf("scan order: %w", err)
+		}
+		orders = append(orders, order)
+	}
+	if err := rows.Err(); err != nil {
+		s.log.Errorw("read orders for user", "user_id", userID, "error", err)
+		return nil, fmt.Errorf("read orders for user: %w", err)
+	}
+
+	return orders, nil
+
+}
+
 // USERS
-//
 func (s *DBStorage) UserCreate(ctx context.Context, user *model.User) error {
 	var id int64
 	err := s.connection.QueryRowContext(

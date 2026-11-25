@@ -7,13 +7,13 @@ import (
 )
 
 type User struct {
-	ID          int64 `json:"id" db:"id"`
+	ID int64 `json:"id" db:"id"`
 	Credentials
-	CreatedAt   time.Time `json:"created_at" db:"created_at"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
 
 type Credentials struct {
-	Login 	 string `json:"login" db:"login"`
+	Login    string `json:"login" db:"login"`
 	Password string `json:"-" db:"password"`
 }
 

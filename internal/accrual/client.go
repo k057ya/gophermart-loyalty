@@ -2,7 +2,10 @@ package accrual
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -28,6 +31,28 @@ type retryPause struct {
 	mu       sync.Mutex
 	resumeAt time.Time
 }
+
+type OrderStatus string
+
+type accrualOrderResponse struct {
+	Order   string      `json:"order"`
+	Status  OrderStatus `json:"status"`
+	Accrual *float64    `json:"accrual"`
+}
+
+var (
+	errOrderNotRegistered     = errors.New("order not registered in accrual")
+	errInvalidAccrualResponse = errors.New("invalid accrual order response")
+	errAccrualInternalServer  = errors.New("accrual returned HTTP 500")
+	errUnexpectedHTTPStatus   = errors.New("unexpected accrual HTTP status")
+)
+
+const (
+	accrualStatusRegistered OrderStatus = "REGISTERED"
+	accrualStatusInvalid    OrderStatus = "INVALID"
+	accrualStatusProcessing OrderStatus = "PROCESSING"
+	accrualStatusProcessed  OrderStatus = "PROCESSED"
+)
 
 func (p *retryPause) delay(d time.Duration) {
 	until := time.Now().Add(d)
@@ -71,11 +96,14 @@ func NewHTTPClient(baseURL string) HTTPClient {
 	return hc
 }
 
-func (hc *HTTPClient) RequestContext(ctx context.Context, url string) (*resty.Response, error) {
+func (hc *HTTPClient) requestContext(ctx context.Context, url string) (*resty.Response, error) {
 	return hc.R().
 		SetContext(ctx).
-		SetHeader("Content-Type", "application/json").
 		Get(url)
+}
+
+func (hc *HTTPClient) FetchOrder(ctx context.Context, orderNumber string) (*resty.Response, error) {
+	return hc.requestContext(ctx, "/api/orders/"+orderNumber)
 }
 
 func NewClient(hc HTTPClient, storage *repository.DBStorage, log *zap.SugaredLogger) *Client {
@@ -237,10 +265,22 @@ func (c Client) syncer(
 				pause.wait(ctx)
 
 				updated, retryAfter, err := c.fetch(ctx, order)
-				// ошибка
 				if err != nil {
-					log.Warnw("error fetching order", err)
-					break
+					if ctx.Err() != nil {
+						return
+					}
+
+					message := "error fetching order"
+					switch {
+					case errors.Is(err, errOrderNotRegistered):
+						break loop
+					case errors.Is(err, errInvalidAccrualResponse):
+						message = "invalid order response from accrual"
+					case errors.Is(err, errAccrualInternalServer), errors.Is(err, errUnexpectedHTTPStatus):
+						message = "accrual returned an HTTP error"
+					}
+					log.Warnw(message, "order_id", order.ID, "error", err)
+					break loop
 				}
 				// too many reqs, подождать
 				if retryAfter != nil {
@@ -318,7 +358,57 @@ func (c Client) updater(ctx context.Context, bchan <-chan []model.Order) {
 }
 
 func (c Client) fetch(ctx context.Context, order model.Order) (model.Order, *time.Duration, error) {
-	// make request
-	retry := 0 * time.Second
-	return model.Order{}, &retry, nil
+	orderNumber := strconv.FormatInt(order.ID, 10)
+	resp, err := c.Client.FetchOrder(ctx, orderNumber)
+	if err != nil {
+		return order, nil, err
+	}
+
+	switch statusCode := resp.StatusCode(); statusCode {
+	case http.StatusOK:
+		var remote accrualOrderResponse
+		if err := json.Unmarshal(resp.Body(), &remote); err != nil {
+			return order, nil, fmt.Errorf("%w: decode JSON: %w", errInvalidAccrualResponse, err)
+		}
+		if remote.Order != orderNumber {
+			return order, nil, fmt.Errorf("%w: got order %q for requested order %q", errInvalidAccrualResponse, remote.Order, orderNumber)
+		}
+
+		// маппинг удаленных к локальным статусам
+		switch remote.Status {
+		case accrualStatusRegistered:
+			order.Status = model.OrderStatusNew
+		case accrualStatusProcessing:
+			order.Status = model.OrderStatusProcessing
+		case accrualStatusInvalid:
+			order.Status = model.OrderStatusInvalid
+		case accrualStatusProcessed:
+			order.Status = model.OrderStatusProcessed
+		default:
+			return order, nil, fmt.Errorf("%w: unexpected order status %q", errInvalidAccrualResponse, remote.Status)
+		}
+
+		if remote.Accrual != nil {
+			order.Accrual = *remote.Accrual
+		}
+		return order, nil, nil
+
+	case http.StatusTooManyRequests:
+		const maxRetryAfter = 24 * time.Hour
+
+		retry := time.Minute
+		seconds, err := strconv.ParseUint(resp.Header().Get("Retry-After"), 10, 64)
+		if err == nil && seconds > 0 {
+			seconds = min(seconds, uint64(maxRetryAfter/time.Second))
+			retry = time.Duration(seconds) * time.Second
+		}
+		return order, &retry, nil
+
+	case http.StatusNoContent:
+		return order, nil, errOrderNotRegistered
+	case http.StatusInternalServerError:
+		return order, nil, errAccrualInternalServer
+	default:
+		return order, nil, fmt.Errorf("%w: %d", errUnexpectedHTTPStatus, statusCode)
+	}
 }
