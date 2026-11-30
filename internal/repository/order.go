@@ -14,7 +14,7 @@ var ErrOrderOwnedByAnotherUser = errors.New("order is owned by another user")
 
 func (s *DBStorage) OrdersGetForProcessing(ctx context.Context) []model.Order {
 	const batchSize = 100
-	var syncInterval = 15 * time.Second
+	var syncInterval = 1 * time.Second
 
 	rows, err := s.connection.QueryContext(ctx, `
 		WITH batch AS (
