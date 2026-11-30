@@ -12,7 +12,7 @@ const (
 )
 
 type Order struct {
-	ID          int64       `json:"number" db:"id"`
+	ID          string      `json:"number" db:"id"`
 	UserID      int64       `json:"-" db:"user_id"`
 	Status      OrderStatus `json:"status" db:"status"`
 	Accrual     float64     `json:"accrual,omitempty" db:"accrual"`

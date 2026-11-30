@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -28,9 +29,9 @@ func main() {
 	// Prepare config
 	configLogger := logger.Named("config")
 	if err := config.ParseFlags(os.Args[1:]); err != nil {
-		// if !errors.Is(err, flag.ErrHelp) {
-		// 	os.Exit(2)
-		// }
+		if !errors.Is(err, flag.ErrHelp) {
+			os.Exit(2)
+		}
 		return
 	}
 	if err := config.ParseEnv(); err != nil {

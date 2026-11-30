@@ -358,7 +358,7 @@ func (c Client) updater(ctx context.Context, bchan <-chan []model.Order) {
 }
 
 func (c Client) fetch(ctx context.Context, order model.Order) (model.Order, *time.Duration, error) {
-	orderNumber := strconv.FormatInt(order.ID, 10)
+	orderNumber := order.ID
 	resp, err := c.Client.FetchOrder(ctx, orderNumber)
 	if err != nil {
 		return order, nil, err

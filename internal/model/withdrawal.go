@@ -1,10 +1,12 @@
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type Withdrawal struct {
-	ID      int64
-	OrderID int64
-	Sum     float64
-	Date    time.Time
+	OrderID     string      `json:"order"`
+	Sum         json.Number `json:"sum"`
+	ProcessedAt time.Time   `json:"processed_at"`
 }
