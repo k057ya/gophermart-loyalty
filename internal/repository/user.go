@@ -12,8 +12,10 @@ import (
 	"github.com/k057ya/gophermart-loyalty/internal/model"
 )
 
+// ErrLoginTaken означает, что пользователь с таким логином уже существует.
 var ErrLoginTaken = errors.New("login is taken")
 
+// UserCreate сохраняет пользователя с хешем пароля и заполняет его идентификатор.
 func (s *DBStorage) UserCreate(ctx context.Context, user *model.User) error {
 	var id int64
 	err := s.connection.QueryRowContext(
@@ -22,7 +24,7 @@ func (s *DBStorage) UserCreate(ctx context.Context, user *model.User) error {
 		 VALUES ($1, $2, NOW())
 		 ON CONFLICT (login) DO NOTHING
 		 RETURNING id`,
-		user.Login, user.Password,
+		user.Login, user.PasswordHash,
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrLoginTaken
@@ -35,6 +37,7 @@ func (s *DBStorage) UserCreate(ctx context.Context, user *model.User) error {
 	return nil
 }
 
+// UserGetByLogin возвращает пользователя вместе с хешем пароля для проверки при входе.
 func (s *DBStorage) UserGetByLogin(login string) (model.User, error) {
 	var user model.User
 
@@ -43,13 +46,14 @@ func (s *DBStorage) UserGetByLogin(login string) (model.User, error) {
 		 FROM users
 		 WHERE login = $1`,
 		login,
-	).Scan(&user.ID, &user.Login, &user.Password, &user.CreatedAt)
+	).Scan(&user.ID, &user.Login, &user.PasswordHash, &user.CreatedAt)
 	if err != nil {
 		return user, fmt.Errorf("get user by login: %w", err)
 	}
 	return user, nil
 }
 
+// UserCreateToken выдаёт случайный токен и сохраняет его SHA-256-хеш со сроком действия 24 часа.
 func (s *DBStorage) UserCreateToken(ctx context.Context, user *model.User) (string, error) {
 	var randomBytes [32]byte
 	rand.Read(randomBytes[:])
@@ -68,6 +72,7 @@ func (s *DBStorage) UserCreateToken(ctx context.Context, user *model.User) (stri
 	return token, nil
 }
 
+// UserGetByToken ищет владельца токена по хешу и проверяет срок действия.
 func (s *DBStorage) UserGetByToken(ctx context.Context, token string) (model.User, error) {
 	hash := sha256.Sum256([]byte(token))
 	var user model.User

@@ -14,7 +14,7 @@ import (
 
 func TestAuthValidatesBearerToken(t *testing.T) {
 	storage, _ := testutil.OpenPostgres(t)
-	user := &model.User{Credentials: model.Credentials{Login: "alice"}}
+	user := &model.User{Login: "alice"}
 	if err := storage.UserCreate(t.Context(), user); err != nil {
 		t.Fatal(err)
 	}

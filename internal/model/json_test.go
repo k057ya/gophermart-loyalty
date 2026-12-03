@@ -26,8 +26,8 @@ func TestModelJSON(t *testing.T) {
 		},
 		{
 			name:  "processed order includes accrual",
-			value: Order{ID: "18", Status: OrderStatusProcessed, Accrual: 12.5, CreatedDate: when},
-			want:  `{"number":"18","status":"PROCESSED","accrual":12.5,"uploaded_at":"2025-01-02T03:04:05Z"}`,
+			value: Order{ID: "18", Status: OrderStatusProcessed, Accrual: "12.500000000000000001", CreatedDate: when},
+			want:  `{"number":"18","status":"PROCESSED","accrual":12.500000000000000001,"uploaded_at":"2025-01-02T03:04:05Z"}`,
 		},
 		{
 			name:  "withdrawal with exact decimal sum",
@@ -35,8 +35,8 @@ func TestModelJSON(t *testing.T) {
 			want:  `{"order":"42","sum":0.000000000000000001,"processed_at":"2025-01-02T03:04:05Z"}`,
 		},
 		{
-			name:  "user omits password",
-			value: User{ID: 1, Credentials: Credentials{Login: "user", Password: "stored-hash"}, CreatedAt: when},
+			name:  "user omits password hash",
+			value: User{ID: 1, Login: "user", PasswordHash: "stored-hash", CreatedAt: when},
 			want:  `{"id":1,"login":"user","created_at":"2025-01-02T03:04:05Z"}`,
 		},
 	}

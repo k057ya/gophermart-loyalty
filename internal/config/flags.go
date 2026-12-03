@@ -2,6 +2,7 @@ package config
 
 import "flag"
 
+// ParseFlags применяет значения флагов к ServiceCfg после успешного разбора аргументов.
 func ParseFlags(args []string) error {
 	httpConfig := *ServiceCfg.HTTP
 	databaseConfig := *ServiceCfg.Database

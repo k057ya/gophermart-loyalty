@@ -1,3 +1,4 @@
+// Package handler реализует пользовательские маршруты HTTP API Гофермарта.
 package handler
 
 import (
@@ -10,23 +11,32 @@ import (
 	"go.uber.org/zap"
 )
 
+type credentialsRequest struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+}
+
+// Register создаёт пользователя с уникальным логином и выдаёт токен в заголовке Authorization.
 func Register(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
 	ctx := req.Context()
-	user := &model.User{}
-	err := json.NewDecoder(req.Body).Decode(&user.Credentials)
-	if err != nil {
-		log.Errorw("failed to decode creds from request", err)
+	var credentials credentialsRequest
+	if err := json.NewDecoder(req.Body).Decode(&credentials); err != nil {
 		resp.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	user.Password, err = user.HashPassword(user.Password)
+	passwordHash, err := model.HashPassword(credentials.Password)
+	if errors.Is(err, model.ErrInvalidPassword) {
+		resp.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	if err != nil {
-		log.Errorw("failed to hash password", err)
+		log.Errorw("failed to hash password", "error", err)
 		resp.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 
+	user := &model.User{Login: credentials.Login, PasswordHash: passwordHash}
 	err = storage.UserCreate(ctx, user)
 	if err != nil {
 		if errors.Is(err, repository.ErrLoginTaken) {

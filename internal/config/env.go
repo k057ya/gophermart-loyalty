@@ -6,6 +6,8 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
+// ParseEnv переопределяет настройки непустыми переменными окружения.
+// При некорректном RUN_ADDRESS используется ранее заданный HTTP-адрес.
 func ParseEnv() error {
 	values := struct {
 		RunAddress           string `env:"RUN_ADDRESS"`

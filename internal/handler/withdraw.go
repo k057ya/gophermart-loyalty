@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
+// Withdraw проверяет номер заказа и передаёт запрос на списание баллов в хранилище.
 func Withdraw(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
 	ctx := req.Context()
 	userID, ok := middleware.GetAuthenticatedUserID(ctx)
@@ -24,6 +25,7 @@ func Withdraw(resp http.ResponseWriter, req *http.Request, storage *repository.D
 		Sum   any    `json:"sum"`
 	}
 	decoder := json.NewDecoder(req.Body)
+	// Передаём числовой литерал в PostgreSQL без преобразования во float64.
 	decoder.UseNumber()
 	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 		resp.WriteHeader(http.StatusBadRequest)

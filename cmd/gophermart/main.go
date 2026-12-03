@@ -1,3 +1,4 @@
+// Команда gophermart запускает HTTP-сервис лояльности и фоновый опрос Accrual.
 package main
 
 import (
@@ -18,7 +19,6 @@ import (
 )
 
 func main() {
-	// Init logger
 	logger, err := service.NewLogger("info")
 	if err != nil {
 		fmt.Printf("error creating logger %v", err)
@@ -26,7 +26,7 @@ func main() {
 	}
 	defer logger.Sync()
 
-	// Prepare config
+	// Переменные окружения применяются после флагов и могут переопределить их.
 	configLogger := logger.Named("config")
 	if err := config.ParseFlags(os.Args[1:]); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
@@ -43,11 +43,9 @@ func main() {
 		os.Exit(2)
 	}
 
-	// Context for graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// Init storage
 	storage, err := repository.NewDBStorage(config.ServiceCfg.Database.Dsn, logger.Named("db"))
 	if err != nil {
 		logger.Errorw("error starting db storage", err)
@@ -55,7 +53,6 @@ func main() {
 	}
 	defer storage.Close()
 
-	// Start http server
 	serverLogger := logger.Named("http")
 	server := &http.Server{
 		Addr:    config.ServiceCfg.HTTP.String(),
@@ -66,7 +63,6 @@ func main() {
 		serverDone <- server.ListenAndServe()
 	}()
 
-	// Run accrual client
 	clientLogger := logger.Named("accrual")
 	client := accrual.NewClient(
 		accrual.NewHTTPClient(config.ServiceCfg.Client.BaseURL),
@@ -78,7 +74,7 @@ func main() {
 		clientDone <- accrual.Run(ctx, client)
 	}()
 
-	// Graceful shutdown
+	// Сигнал или остановка HTTP-сервера запускает завершение обоих процессов.
 	select {
 	case <-ctx.Done():
 	case err := <-serverDone:
@@ -98,6 +94,7 @@ func main() {
 		}
 	}
 
+	// Хранилище закрывается после того, как клиент Accrual завершит запись обновлений.
 	if err := <-clientDone; err != nil {
 		clientLogger.Errorw("accrual client run error", err)
 	}

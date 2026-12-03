@@ -5,12 +5,15 @@ package repository_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/k057ya/gophermart-loyalty/internal/model"
 	"github.com/k057ya/gophermart-loyalty/internal/repository"
 	"github.com/k057ya/gophermart-loyalty/internal/testutil"
@@ -24,12 +27,12 @@ func TestStorageUsersAndTokens(t *testing.T) {
 	}
 
 	user := createUser(t, storage, "alice")
-	duplicate := &model.User{Credentials: user.Credentials}
+	duplicate := &model.User{Login: user.Login, PasswordHash: user.PasswordHash}
 	if err := storage.UserCreate(ctx, duplicate); !errors.Is(err, repository.ErrLoginTaken) {
 		t.Fatalf("create duplicate user = %v, want %v", err, repository.ErrLoginTaken)
 	}
 	got, err := storage.UserGetByLogin(user.Login)
-	if err != nil || got.ID != user.ID || got.Credentials != user.Credentials || got.CreatedAt.IsZero() {
+	if err != nil || got.ID != user.ID || got.Login != user.Login || got.PasswordHash != user.PasswordHash || got.CreatedAt.IsZero() {
 		t.Fatalf("get user by login = %+v, %v", got, err)
 	}
 	if _, err := storage.UserGetByLogin("unknown"); !errors.Is(err, sql.ErrNoRows) {
@@ -40,7 +43,7 @@ func TestStorageUsersAndTokens(t *testing.T) {
 		t.Fatalf("create token: %v", err)
 	}
 	got, err = storage.UserGetByToken(ctx, token)
-	if err != nil || got.ID != user.ID || got.Login != user.Login || got.Password != "" {
+	if err != nil || got.ID != user.ID || got.Login != user.Login || got.PasswordHash != "" {
 		t.Fatalf("get user by token: user ID = %d, login = %q, err = %v", got.ID, got.Login, err)
 	}
 	if _, err := storage.UserGetByToken(ctx, "unknown"); !errors.Is(err, sql.ErrNoRows) {
@@ -71,7 +74,7 @@ func TestStorageOrders(t *testing.T) {
 	}
 	if err := storage.OrdersUpdate(ctx, []model.Order{
 		{ID: "00018", Status: model.OrderStatusProcessing},
-		{ID: "79927398713", Status: model.OrderStatusProcessed, Accrual: 10.5},
+		{ID: "79927398713", Status: model.OrderStatusProcessed, Accrual: "10.5"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +85,7 @@ func TestStorageOrders(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := storage.OrdersUpdate(ctx, []model.Order{
-		{ID: "00018", Status: model.OrderStatusProcessed, Accrual: 20},
+		{ID: "00018", Status: model.OrderStatusProcessed, Accrual: "20"},
 		{ID: "12345678903", Status: "INVALID\x00"},
 	})
 	if err == nil {
@@ -99,14 +102,48 @@ func TestStorageOrders(t *testing.T) {
 	if len(orders) != 2 {
 		t.Fatalf("orders = %+v, want two orders", orders)
 	}
-	if got := orders[0]; got.ID != "79927398713" || got.Status != model.OrderStatusProcessed || got.Accrual != 10.5 {
+	if got := orders[0]; got.ID != "79927398713" || got.Status != model.OrderStatusProcessed || got.Accrual != "10.5" {
 		t.Errorf("latest order = %+v, want a processed order with accrual 10.5", got)
 	}
-	if got := orders[1]; got.ID != "00018" || got.Status != model.OrderStatusProcessing || got.Accrual != 0 {
-		t.Errorf("older order = %+v, want a processing order with zero accrual", got)
+	if got := orders[1]; got.ID != "00018" || got.Status != model.OrderStatusProcessing || got.Accrual != "" {
+		t.Errorf("older order = %+v, want a processing order without accrual", got)
 	}
 	if !orders[0].CreatedDate.After(orders[1].CreatedDate) {
 		t.Error("orders should be sorted from newest to oldest")
+	}
+}
+
+func TestStorageMigratesExistingAccrual(t *testing.T) {
+	storage, db := testutil.OpenPostgres(t)
+	driver, err := postgres.WithInstance(db, &postgres.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrations, err := migrate.NewWithDatabaseInstance("file://migrations", "postgres", driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Steps(-1); err != nil {
+		t.Fatalf("restore the previous schema: %v", err)
+	}
+	user := createUser(t, storage, "alice")
+	_, err = db.ExecContext(t.Context(), `
+		INSERT INTO orders (id, user_id, status, accrual)
+		VALUES ('credit-a', $1, 'PROCESSED', 0.10000000000000002),
+		       ('credit-b', $1, 'PROCESSED', 0.2),
+		       ('pending', $1, 'NEW', NULL)`, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Migrate(db); err != nil {
+		t.Fatalf("upgrade existing accruals: %v", err)
+	}
+	checkBalance(t, storage, user.ID, "0.30000000000000002", "0")
+
+	var accrual sql.NullString
+	err = db.QueryRowContext(t.Context(), `SELECT accrual FROM orders WHERE id = 'pending'`).Scan(&accrual)
+	if err != nil || accrual.Valid {
+		t.Fatalf("pending accrual = %+v, %v, want NULL", accrual, err)
 	}
 }
 
@@ -149,9 +186,9 @@ func TestStorageWithdrawals(t *testing.T) {
 	alice := createUser(t, storage, "alice")
 	bob := createUser(t, storage, "bob")
 	checkBalance(t, storage, alice.ID, "0", "0")
-	creditUser(t, storage, alice.ID, 10.5)
+	creditUser(t, storage, alice.ID, "10.5")
 
-	for _, amount := range []string{"0", "-1", "NaN", "Infinity"} {
+	for _, amount := range []string{"0", "-1", "NaN", "Infinity", "1e131072", "1e-16384"} {
 		if err := storage.WithdrawalCreate(ctx, alice.ID, "reject", amount); !errors.Is(err, repository.ErrInvalidWithdrawalAmount) {
 			t.Errorf("withdraw %s = %v, want %v", amount, err, repository.ErrInvalidWithdrawalAmount)
 		}
@@ -202,7 +239,7 @@ func TestStorageWithdrawals(t *testing.T) {
 func TestStorageConcurrentWithdrawalsCannotOverdraw(t *testing.T) {
 	storage, _ := testutil.OpenPostgres(t)
 	user := createUser(t, storage, "alice")
-	creditUser(t, storage, user.ID, 10)
+	creditUser(t, storage, user.ID, "10")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -235,7 +272,7 @@ func TestStorageConcurrentWithdrawalsCannotOverdraw(t *testing.T) {
 
 func createUser(t *testing.T, storage *repository.DBStorage, login string) *model.User {
 	t.Helper()
-	user := &model.User{Credentials: model.Credentials{Login: login, Password: "stored-hash"}}
+	user := &model.User{Login: login, PasswordHash: "stored-hash"}
 	if err := storage.UserCreate(t.Context(), user); err != nil || user.ID <= 0 {
 		t.Fatalf("create test user %q: ID = %d, err = %v", login, user.ID, err)
 	}
@@ -249,7 +286,7 @@ func createOrder(t *testing.T, storage *repository.DBStorage, userID int64, numb
 	}
 }
 
-func creditUser(t *testing.T, storage *repository.DBStorage, userID int64, amount float64) {
+func creditUser(t *testing.T, storage *repository.DBStorage, userID int64, amount json.Number) {
 	t.Helper()
 	createOrder(t, storage, userID, "credit")
 	if err := storage.OrdersUpdate(t.Context(), []model.Order{

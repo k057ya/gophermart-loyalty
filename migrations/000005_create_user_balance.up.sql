@@ -1,3 +1,4 @@
+-- Единый расчёт остатка для чтения баланса и проверки списания.
 CREATE FUNCTION user_balance(balance_user_id BIGINT)
 RETURNS TABLE (current_balance NUMERIC, withdrawn NUMERIC)
 LANGUAGE sql STABLE

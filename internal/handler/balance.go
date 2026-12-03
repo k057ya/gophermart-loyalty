@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 )
 
+// Balance возвращает доступные баллы и общую сумму списаний текущего пользователя.
 func Balance(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
 	ctx := req.Context()
 	userID, ok := middleware.GetAuthenticatedUserID(ctx)

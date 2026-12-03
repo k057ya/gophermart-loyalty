@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 )
 
+// WithdrawalsList возвращает списания текущего пользователя от новых к старым.
 func WithdrawalsList(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
 	ctx := req.Context()
 	userID, ok := middleware.GetAuthenticatedUserID(ctx)

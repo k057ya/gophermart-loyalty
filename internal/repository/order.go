@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -10,8 +11,11 @@ import (
 	"github.com/k057ya/gophermart-loyalty/internal/model"
 )
 
+// ErrOrderOwnedByAnotherUser означает, что номер заказа уже закреплён за другим пользователем.
 var ErrOrderOwnedByAnotherUser = errors.New("order is owned by another user")
 
+// OrdersGetForProcessing выбирает номера заказов NEW и PROCESSING для опроса Accrual.
+// Выборка пропускает заблокированные строки и сразу обновляет время последней попытки.
 func (s *DBStorage) OrdersGetForProcessing(ctx context.Context) []model.Order {
 	const batchSize = 100
 	var syncInterval = 1 * time.Second
@@ -54,6 +58,7 @@ func (s *DBStorage) OrdersGetForProcessing(ctx context.Context) []model.Order {
 	return orders
 }
 
+// OrderCreate сохраняет новый заказ и возвращает false без ошибки при повторной загрузке владельцем.
 func (s *DBStorage) OrderCreate(ctx context.Context, number string, userID int64) (bool, error) {
 	var ownerID int64
 	err := s.connection.QueryRowContext(ctx, `
@@ -68,7 +73,7 @@ func (s *DBStorage) OrderCreate(ctx context.Context, number string, userID int64
 		return false, fmt.Errorf("create order: %w", err)
 	}
 
-	// After a conflict, a separate statement can see the winning insert.
+	// После конфликта отдельный запрос видит строку, сохранённую параллельной вставкой.
 	err = s.connection.QueryRowContext(ctx, `SELECT user_id FROM orders WHERE id = $1`, number).Scan(&ownerID)
 	if err != nil {
 		return false, fmt.Errorf("get order owner: %w", err)
@@ -79,6 +84,8 @@ func (s *DBStorage) OrderCreate(ctx context.Context, number string, userID int64
 	return false, nil
 }
 
+// OrdersUpdate записывает результаты опроса одной транзакцией.
+// Условия обновления сохраняют окончательные статусы и предотвращают возврат из PROCESSING в NEW.
 func (s *DBStorage) OrdersUpdate(ctx context.Context, batch []model.Order) error {
 	if len(batch) == 0 {
 		return nil
@@ -94,10 +101,10 @@ func (s *DBStorage) OrdersUpdate(ctx context.Context, batch []model.Order) error
 		_, err := tx.ExecContext(ctx, `
 			UPDATE orders
 			SET status = $2,
-			    accrual = CASE WHEN $2 = 'PROCESSED' THEN NULLIF($3::double precision, 0) END
+			    accrual = CASE WHEN $2 = 'PROCESSED' THEN NULLIF(NULLIF($3::text, '')::numeric, 0) END
 			WHERE id = $1
 			  AND (status = 'NEW' OR (status = 'PROCESSING' AND $2 <> 'NEW'))`,
-			order.ID, order.Status, order.Accrual)
+			order.ID, order.Status, order.Accrual.String())
 		if err != nil {
 			return fmt.Errorf("update order %q: %w", order.ID, err)
 		}
@@ -108,10 +115,11 @@ func (s *DBStorage) OrdersUpdate(ctx context.Context, batch []model.Order) error
 	return nil
 }
 
+// OrdersGetForUser возвращает заказы пользователя по убыванию времени загрузки.
 func (s *DBStorage) OrdersGetForUser(ctx context.Context, userID int64) ([]model.Order, error) {
 	var orders []model.Order
 	rows, err := s.connection.QueryContext(ctx, `
-		SELECT id, status, COALESCE(accrual, 0), created_at
+		SELECT id, status, NULLIF(accrual, 0)::text, created_at
 		FROM orders
 		WHERE user_id = $1
 		ORDER BY created_at DESC`, userID)
@@ -123,10 +131,12 @@ func (s *DBStorage) OrdersGetForUser(ctx context.Context, userID int64) ([]model
 
 	for rows.Next() {
 		var order model.Order
-		if err := rows.Scan(&order.ID, &order.Status, &order.Accrual, &order.CreatedDate); err != nil {
+		var amount sql.NullString
+		if err := rows.Scan(&order.ID, &order.Status, &amount, &order.CreatedDate); err != nil {
 			s.log.Errorw("scan order", "user_id", userID, "error", err)
 			return nil, fmt.Errorf("scan order: %w", err)
 		}
+		order.Accrual = json.Number(amount.String)
 		orders = append(orders, order)
 	}
 	if err := rows.Err(); err != nil {

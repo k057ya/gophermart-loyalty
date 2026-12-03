@@ -8,17 +8,23 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestLogPreservesRequestBodyAndRecordsResponse(t *testing.T) {
-	const body = "request payload"
+	const body = `{"login":"test-user","password":"test-password"}`
 	core, logs := observer.New(zap.InfoLevel)
 	req := httptest.NewRequest(http.MethodPost, "/test?limit=10", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer test-token")
+	originalBody := req.Body
 	resp := httptest.NewRecorder()
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != originalBody {
+			t.Fatal("middleware replaced the request body")
+		}
 		got, err := io.ReadAll(r.Body)
 		if err != nil || string(got) != body {
 			t.Fatalf("request body = %q, %v, want %q", got, err, body)
@@ -35,16 +41,16 @@ func TestLogPreservesRequestBodyAndRecordsResponse(t *testing.T) {
 	}
 
 	entries := logs.All()
-	if len(entries) != 2 || entries[0].Message != "REQUEST" || entries[1].Message != "RESPONSE" {
-		t.Fatalf("expected request and response log entries, got %+v", entries)
+	if len(entries) != 1 || entries[0].Message != "REQUEST" {
+		t.Fatalf("expected one request log entry, got %d", len(entries))
 	}
-	request := entries[0].ContextMap()
-	if request["uri"] != "/test" || request["method"] != http.MethodPost || request["body"] != body {
-		t.Errorf("request log context = %v", request)
+	fields := entries[0].ContextMap()
+	if len(fields) != 4 || fields["uri"] != "/test" || fields["method"] != http.MethodPost || fields["status"] != int64(http.StatusOK) {
+		t.Error("expected only the method, path, status, and duration in the request log")
 	}
-	response := entries[1].ContextMap()
-	if response["status"] != int64(http.StatusOK) || response["size"] != int64(resp.Body.Len()) {
-		t.Errorf("response log context = %v, want status 200 and size %d", response, resp.Body.Len())
+	duration, _ := fields["time"].(string)
+	if _, err := time.ParseDuration(duration); err != nil {
+		t.Error("request log should contain a valid duration")
 	}
 }
 
@@ -59,24 +65,30 @@ func TestLogRecordsExplicitStatusWithoutBody(t *testing.T) {
 	if resp.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want %d", resp.Code, http.StatusNoContent)
 	}
-	entries := logs.FilterMessage("RESPONSE").All()
+	entries := logs.FilterMessage("REQUEST").All()
 	if len(entries) != 1 {
-		t.Fatalf("response entries = %d, want 1", len(entries))
+		t.Fatalf("request log entries = %d, want 1", len(entries))
 	}
 	fields := entries[0].ContextMap()
-	if fields["status"] != int64(http.StatusNoContent) || fields["size"] != int64(0) {
-		t.Errorf("response log context = %v, want status 204 and size 0", fields)
+	if fields["status"] != int64(http.StatusNoContent) {
+		t.Errorf("logged status = %v, want 204", fields["status"])
 	}
 }
 
-func TestLogRejectsUnreadableBody(t *testing.T) {
+func TestLogDoesNotReadRequestBody(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
 	req := httptest.NewRequest(http.MethodPost, "/", iotest.ErrReader(errors.New("reader failed")))
 	resp := httptest.NewRecorder()
+	called := false
 	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Error("called the next handler with unreadable body")
+		called = true
 	})
-	Log(zap.NewNop().Sugar())(next).ServeHTTP(resp, req)
-	if resp.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", resp.Code, http.StatusBadRequest)
+	Log(zap.New(core).Sugar())(next).ServeHTTP(resp, req)
+	if !called || resp.Result().StatusCode != http.StatusOK {
+		t.Fatal("expected the handler to run and return the default status")
+	}
+	entries := logs.FilterMessage("REQUEST").All()
+	if len(entries) != 1 || entries[0].ContextMap()["status"] != int64(http.StatusOK) {
+		t.Error("expected the default status 200 in the request log")
 	}
 }

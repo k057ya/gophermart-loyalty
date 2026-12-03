@@ -7,6 +7,7 @@ import (
 	"github.com/k057ya/gophermart-loyalty/internal/model"
 )
 
+// BalanceGetForUser читает остаток и сумму списаний из той же SQL-функции, что используется при списании.
 func (s *DBStorage) BalanceGetForUser(ctx context.Context, userID int64) (model.Balance, error) {
 	var balance model.Balance
 	err := s.connection.QueryRowContext(ctx, `

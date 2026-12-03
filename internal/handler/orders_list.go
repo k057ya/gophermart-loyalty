@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 )
 
+// OrdersList возвращает заказы текущего пользователя от новых к старым.
 func OrdersList(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
 
 	authenticatedUserID, _ := middleware.GetAuthenticatedUserID(req.Context())

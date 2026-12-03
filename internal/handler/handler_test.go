@@ -19,6 +19,8 @@ func TestRoutesRejectInvalidRequests(t *testing.T) {
 		status int
 	}{
 		{http.MethodPost, "/register", `{"login":`, http.StatusBadRequest},
+		{http.MethodPost, "/register", `{"login":"alice","password":""}`, http.StatusBadRequest},
+		{http.MethodPost, "/register", `{"login":"alice","password":"` + strings.Repeat("a", 73) + `"}`, http.StatusBadRequest},
 		{http.MethodPost, "/login", `["alice"]`, http.StatusBadRequest},
 		{http.MethodPost, "/orders", "00018", http.StatusUnauthorized},
 		{http.MethodGet, "/orders", "", http.StatusUnauthorized},

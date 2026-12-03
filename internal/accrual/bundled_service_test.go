@@ -20,7 +20,7 @@ func startBundledAccrual(t *testing.T) string {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	// The bundled Linux binary requires glibc and targets amd64.
+	// Бинарник Accrual для Linux собран для amd64 и требует glibc.
 	container, err := testcontainers.Run(ctx, "debian:bookworm-slim",
 		testcontainers.WithImagePlatform("linux/amd64"),
 		testcontainers.WithFiles(testcontainers.ContainerFile{

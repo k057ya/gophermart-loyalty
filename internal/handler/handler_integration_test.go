@@ -39,22 +39,27 @@ func TestRegisterReturnsUsableToken(t *testing.T) {
 	checkStatus(t, resp, http.StatusConflict)
 }
 
-func TestLoginRejectsInvalidCredentials(t *testing.T) {
+func TestLoginVerifiesRegisteredPassword(t *testing.T) {
 	storage, _ := testutil.OpenPostgres(t)
 	router := service.NewRouter(storage, zap.NewNop().Sugar())
-	user := &model.User{Credentials: model.Credentials{Login: "alice"}}
-	hash, err := user.HashPassword("known-password")
-	if err != nil {
-		t.Fatal(err)
+	const credentials = `{"login":"alice","password":"known-password"}`
+	resp := serveRequest(t, router, http.MethodPost, "/register", "application/json", "", credentials)
+	checkStatus(t, resp, http.StatusOK)
+
+	resp = serveRequest(t, router, http.MethodPost, "/login", "application/json", "", credentials)
+	checkStatus(t, resp, http.StatusOK)
+	token, ok := strings.CutPrefix(resp.Header().Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		t.Fatal("login should return a bearer token")
 	}
-	user.Password = hash
-	if err := storage.UserCreate(t.Context(), user); err != nil {
-		t.Fatal(err)
-	}
+	resp = serveRequest(t, router, http.MethodGet, "/balance", "", token, "")
+	checkStatus(t, resp, http.StatusOK)
 
 	for name, body := range map[string]string{
-		"unknown login":  `{"login":"unknown","password":"known-password"}`,
-		"wrong password": `{"login":"alice","password":"wrong-password"}`,
+		"unknown login":    `{"login":"unknown","password":"known-password"}`,
+		"wrong password":   `{"login":"alice","password":"wrong-password"}`,
+		"empty password":   `{"login":"alice","password":""}`,
+		"missing password": `{"login":"alice"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := serveRequest(t, router, http.MethodPost, "/login", "application/json", "", body)
@@ -115,7 +120,7 @@ func TestWithdrawalAndBalanceRoutes(t *testing.T) {
 		t.Fatalf("create order to accrue points: %t, %v", created, err)
 	}
 	if err := storage.OrdersUpdate(t.Context(), []model.Order{
-		{ID: "12345678903", Status: model.OrderStatusProcessed, Accrual: 10.5},
+		{ID: "12345678903", Status: model.OrderStatusProcessed, Accrual: "10.5"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +174,7 @@ func TestWithdrawalAndBalanceRoutes(t *testing.T) {
 
 func createAuthenticatedUser(t *testing.T, storage *repository.DBStorage, login string) (string, int64) {
 	t.Helper()
-	user := &model.User{Credentials: model.Credentials{Login: login}}
+	user := &model.User{Login: login}
 	if err := storage.UserCreate(t.Context(), user); err != nil {
 		t.Fatal(err)
 	}

@@ -11,17 +11,29 @@ import (
 	"github.com/k057ya/gophermart-loyalty/internal/model"
 )
 
+// ErrInsufficientBalance означает, что сумма списания превышает доступный баланс.
 var ErrInsufficientBalance = errors.New("insufficient balance")
+
+// ErrInvalidWithdrawalAmount означает, что сумму нельзя представить положительным конечным NUMERIC.
 var ErrInvalidWithdrawalAmount = errors.New("invalid withdrawal amount")
+
+// ErrWithdrawalOrderUsed означает, что номер использован для другого списания.
 var ErrWithdrawalOrderUsed = errors.New("order already used for a withdrawal")
 
+// WithdrawalCreate проверяет баланс и записывает списание в одной транзакции.
+// Повтор с тем же пользователем, номером заказа и суммой возвращает успех без новой записи.
 func (s *DBStorage) WithdrawalCreate(ctx context.Context, userID int64, orderID, amount string) error {
+	if !AmountFitsNumeric(amount) {
+		return ErrInvalidWithdrawalAmount
+	}
 	tx, err := s.connection.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin withdrawal: %w", err)
 	}
 	defer tx.Rollback()
 
+	// Блокировка строки пользователя выполняет его списания последовательно.
+	// При READ COMMITTED следующий запрос увидит списания, подтверждённые во время ожидания.
 	var amountValid bool
 	err = tx.QueryRowContext(ctx, `
 		SELECT $2::numeric > 0 AND $2 < 'Infinity'
@@ -36,6 +48,7 @@ func (s *DBStorage) WithdrawalCreate(ctx context.Context, userID int64, orderID,
 		return ErrInvalidWithdrawalAmount
 	}
 
+	// Сначала проверяем повтор, поскольку первое успешное списание уже уменьшило баланс.
 	var sameWithdrawal bool
 	err = tx.QueryRowContext(ctx, `
 		SELECT user_id = $1 AND amount = $3
@@ -79,6 +92,7 @@ func (s *DBStorage) WithdrawalCreate(ctx context.Context, userID int64, orderID,
 	return nil
 }
 
+// WithdrawalsGetForUser возвращает списания пользователя по убыванию времени обработки.
 func (s *DBStorage) WithdrawalsGetForUser(ctx context.Context, userID int64) ([]model.Withdrawal, error) {
 	rows, err := s.connection.QueryContext(ctx, `
 		SELECT order_id, amount, processed_at

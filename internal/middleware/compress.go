@@ -47,6 +47,8 @@ func (c compressedReader) Close() error {
 	return c.zr.Close()
 }
 
+// Compress обрабатывает gzip для запросов с Content-Type application/json, text/html или без него.
+// Content-Encoding включает распаковку тела запроса, а Accept-Encoding включает сжатие ответа.
 func Compress(log *zap.SugaredLogger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return compress(next, log)
@@ -61,10 +63,8 @@ func compress(next http.Handler, log *zap.SugaredLogger) http.Handler {
 		contentType := r.Header.Get("Content-Type")
 		if contentType == "application/json" || contentType == "text/html" || contentType == "" {
 
-			// check if client supports gzip
 			a := r.Header.Get("Accept-Encoding")
 			if strings.Contains(a, "gzip") {
-				// replace writer
 				cw := &compressedWriter{w, gzip.NewWriter(w)}
 				ow = cw
 				defer func() {
@@ -98,7 +98,6 @@ func compress(next http.Handler, log *zap.SugaredLogger) http.Handler {
 
 		}
 
-		// call request
 		next.ServeHTTP(ow, r)
 	}
 

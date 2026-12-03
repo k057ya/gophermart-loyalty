@@ -1,3 +1,4 @@
+// Package service собирает HTTP-маршруты и настраивает журналирование сервиса.
 package service
 
 import (
@@ -11,20 +12,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// NewRouter подключает общие промежуточные обработчики и защищает маршруты заказов и баллов.
 func NewRouter(storage *repository.DBStorage, log *zap.SugaredLogger) *chi.Mux {
 	router := chi.NewRouter()
-	// Add Middlewares:
-	// - chi middleware to strip trailing slash
 	router.Use(chimiddleware.StripSlashes)
-
-	// - gzip compression middleware
 	router.Use(middleware.Compress(log.Named("gzip")))
-
-	// - logger middleware for all routes
 	router.Use(middleware.Log(log.Named("http")))
 
 	handlerLog := log.Named("handler")
-	// wrap all handlers to inject storage and logger
+	// Адаптер передаёт обработчикам общее хранилище и журнал.
 	wrap := func(controller func(http.ResponseWriter, *http.Request, *repository.DBStorage, *zap.SugaredLogger)) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
 			controller(w, req, storage, handlerLog)
@@ -32,27 +28,19 @@ func NewRouter(storage *repository.DBStorage, log *zap.SugaredLogger) *chi.Mux {
 	}
 
 	router.Route("/api/user", func(r chi.Router) {
-		// Register
 		r.Post("/register", wrap(handler.Register))
-		// Login
 		r.Post("/login", wrap(handler.Login))
 
 		r.Group(func(r chi.Router) {
-			// Under auth
 			r.Use(middleware.Auth(storage, log.Named("auth")))
-			// Orders create
 			r.Post("/orders", wrap(handler.Order))
-			// Orders list
 			r.Get("/orders", wrap(handler.OrdersList))
 
 			r.Route("/balance", func(r chi.Router) {
-				// balance get
 				r.Get("/", wrap(handler.Balance))
-				// withdraw
 				r.Post("/withdraw", wrap(handler.Withdraw))
 			})
 
-			// Withdrawals list
 			r.Get("/withdrawals", wrap(handler.WithdrawalsList))
 		})
 	})

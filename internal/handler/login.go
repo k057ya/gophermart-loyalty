@@ -6,16 +6,14 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/k057ya/gophermart-loyalty/internal/model"
 	"github.com/k057ya/gophermart-loyalty/internal/repository"
 	"go.uber.org/zap"
 )
 
+// Login ищет пользователя по логину, проверяет bcrypt-хеш и при успехе выдаёт токен.
 func Login(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
-	credentials := &model.Credentials{}
-	err := json.NewDecoder(req.Body).Decode(credentials)
-	if err != nil {
-		log.Errorw("failed to decode creds from request", err)
+	var credentials credentialsRequest
+	if err := json.NewDecoder(req.Body).Decode(&credentials); err != nil {
 		resp.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -30,8 +28,7 @@ func Login(resp http.ResponseWriter, req *http.Request, storage *repository.DBSt
 		return
 	}
 
-	err = user.Check(credentials.Password)
-	if err != nil {
+	if err := user.CheckPassword(credentials.Password); err != nil {
 		resp.WriteHeader(http.StatusUnauthorized)
 		return
 	}

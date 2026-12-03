@@ -1,3 +1,4 @@
+// Package middleware содержит промежуточные обработчики HTTP-запросов.
 package middleware
 
 import (
@@ -13,11 +14,13 @@ import (
 
 type authUserID struct{}
 
+// GetAuthenticatedUserID читает идентификатор пользователя, добавленный в контекст функцией Auth.
 func GetAuthenticatedUserID(ctx context.Context) (int64, bool) {
 	id, ok := ctx.Value(authUserID{}).(int64)
 	return id, ok
 }
 
+// Auth проверяет Bearer-токен и передаёт идентификатор пользователя через контекст запроса.
 func Auth(storage *repository.DBStorage, log *zap.SugaredLogger) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

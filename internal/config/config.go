@@ -1,3 +1,4 @@
+// Package config загружает настройки Гофермарта из флагов и окружения.
 package config
 
 import (
@@ -48,12 +49,14 @@ func (d *database) Set(value string) error {
 	return nil
 }
 
+// ServiceConfig объединяет настройки HTTP-сервера, PostgreSQL и Accrual.
 type ServiceConfig struct {
 	HTTP     *httpServer
 	Database *database
 	Client   *client
 }
 
+// Validate проверяет, что заданы строка подключения и базовый URL Accrual.
 func (c *ServiceConfig) Validate() error {
 	var errs []error
 	if c.Database == nil || strings.TrimSpace(c.Database.Dsn) == "" {
@@ -65,6 +68,7 @@ func (c *ServiceConfig) Validate() error {
 	return errors.Join(errs...)
 }
 
+// ServiceCfg содержит текущую конфигурацию сервиса с начальными значениями по умолчанию.
 var ServiceCfg = &ServiceConfig{
 	HTTP:     &httpServer{Address: "localhost", Port: 8080},
 	Database: &database{},

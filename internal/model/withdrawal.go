@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// Withdrawal описывает выполненное списание баллов в счёт заказа.
 type Withdrawal struct {
 	OrderID     string      `json:"order"`
 	Sum         json.Number `json:"sum"`

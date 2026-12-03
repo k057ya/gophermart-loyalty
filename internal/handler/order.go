@@ -11,6 +11,8 @@ import (
 	"go.uber.org/zap"
 )
 
+// Order принимает номер заказа в формате text/plain и привязывает его к пользователю.
+// Повторная загрузка владельцем возвращает 200, а первая загрузка возвращает 202.
 func Order(resp http.ResponseWriter, req *http.Request, storage *repository.DBStorage, log *zap.SugaredLogger) {
 	ctx := req.Context()
 	userID, ok := middleware.GetAuthenticatedUserID(ctx)
@@ -49,6 +51,8 @@ func Order(resp http.ResponseWriter, req *http.Request, storage *repository.DBSt
 	}
 }
 
+// validOrderNumber проверяет цифры и контрольную сумму по алгоритму Луна.
+// Удвоение начинается со второй цифры справа.
 func validOrderNumber(number []byte) bool {
 	sum := 0
 	double := false

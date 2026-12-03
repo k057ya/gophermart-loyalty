@@ -14,7 +14,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// OpenPostgres starts an isolated container and applies the application's migrations.
+// OpenPostgres запускает отдельный контейнер PostgreSQL и применяет миграции приложения.
 func OpenPostgres(t *testing.T) (*repository.DBStorage, *sql.DB) {
 	t.Helper()
 
@@ -35,7 +35,7 @@ func OpenPostgres(t *testing.T) (*repository.DBStorage, *sql.DB) {
 		t.Fatalf("get PostgreSQL connection string: %v", err)
 	}
 
-	// NewDBStorage resolves the migration directory relative to the working directory.
+	// NewDBStorage ищет каталог миграций относительно рабочей директории.
 	t.Chdir("../..")
 	storage, err := repository.NewDBStorage(dsn, zap.NewNop().Sugar())
 	if storage != nil {
